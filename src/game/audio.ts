@@ -1,9 +1,11 @@
-type Cue = 'start' | 'jump' | 'gem' | 'crash'
+type Cue = 'start' | 'jump' | 'gem' | 'shield' | 'tool' | 'crash'
 
 const notes: Record<Cue, [number, number, number, OscillatorType]> = {
   start: [320, 740, 0.18, 'triangle'],
   jump: [240, 550, 0.13, 'triangle'],
   gem: [730, 1320, 0.16, 'sine'],
+  shield: [480, 160, 0.24, 'triangle'],
+  tool: [370, 830, 0.22, 'sine'],
   crash: [150, 36, 0.30, 'sawtooth'],
 }
 

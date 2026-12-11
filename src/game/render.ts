@@ -1,4 +1,7 @@
 import { GROUND, WORLD_HEIGHT, type Obstacle, type World } from './world'
+import type { RideId } from './rides'
+import { drawRideArt } from './ride-art'
+import { MAGNET_RADIUS } from './tools'
 
 type Context = CanvasRenderingContext2D
 
@@ -77,11 +80,11 @@ function skyline(ctx: Context, width: number, scroll: number, layer: number) {
   }
 }
 
-function backdrop(ctx: Context, width: number, scroll: number, time: number) {
+function backdrop(ctx: Context, width: number, scroll: number, time: number, tint: string) {
   const sky = ctx.createLinearGradient(0, 0, 0, GROUND)
   sky.addColorStop(0, '#101027')
   sky.addColorStop(0.57, '#211637')
-  sky.addColorStop(1, '#552553')
+  sky.addColorStop(1, tint)
   ctx.fillStyle = sky
   ctx.fillRect(0, 0, width, WORLD_HEIGHT)
 
@@ -121,36 +124,62 @@ function backdrop(ctx: Context, width: number, scroll: number, time: number) {
 
   for (let layer = 0; layer < 3; layer++) skyline(ctx, width, scroll, layer)
 
-  ctx.fillStyle = '#141026'
-  ctx.fillRect(0, 360, width, GROUND - 360)
-  line(ctx, 0, 360, width, 360, '#785087', 1)
-  const road = ctx.createLinearGradient(0, GROUND, 0, WORLD_HEIGHT)
-  road.addColorStop(0, '#231738')
-  road.addColorStop(1, '#100d1c')
-  ctx.fillStyle = road
-  ctx.fillRect(0, GROUND, width, WORLD_HEIGHT - GROUND)
-  for (let row = 0; row < 5; row++) {
-    const y = GROUND + 9 + row * row * 5
-    line(ctx, 0, y, width, y, '#37234e')
-  }
-  const midpoint = width * 0.56
-  for (let x = -width; x < width * 2; x += 95) {
-    const tile = x - scroll % 95
-    line(ctx, midpoint + (tile - midpoint) * 0.45, GROUND, tile, WORLD_HEIGHT, '#3b2554')
-  }
-  ctx.save()
-  ctx.shadowColor = '#5df6ff'
-  ctx.shadowBlur = 9
-  line(ctx, 0, GROUND, width, GROUND, '#63dbe6', 1.5)
-  ctx.restore()
-  for (let x = -(scroll % 130); x < width; x += 130) line(ctx, x, GROUND + 29, x + 27, GROUND + 29, '#875ea1', 1.4)
-
   for (let index = 0; index < 13; index++) {
     const x = (((noise(index + 100) * width - scroll * 0.23 - time * (7 + index % 4)) % width) + width) % width
     const y = 242 + noise(index + 70) * 111 + Math.sin(time + index) * 3
     ctx.fillStyle = index % 2 ? '#65f8ff7d' : '#ff8cce99'
     ctx.fillRect(x, y, index % 3 === 0 ? 3 : 2, 1.5)
   }
+}
+
+function rooftop(ctx: Context, width: number, scroll: number, groundAt: (x: number) => number, light: string) {
+  const samples = Math.ceil(width / 14)
+  const surface = Array.from({ length: samples + 1 }, (_, index) => {
+    const x = index * width / samples
+    return [x, groundAt(x)] as const
+  })
+
+  function trace(offset: number) {
+    ctx.moveTo(0, surface[0]![1] + offset)
+    for (const [x, y] of surface) ctx.lineTo(x, y + offset)
+  }
+
+  const gradient = ctx.createLinearGradient(0, 292, 0, WORLD_HEIGHT)
+  gradient.addColorStop(0, '#37244e')
+  gradient.addColorStop(1, '#100d1c')
+  ctx.beginPath()
+  trace(0)
+  ctx.lineTo(width, WORLD_HEIGHT)
+  ctx.lineTo(0, WORLD_HEIGHT)
+  ctx.closePath()
+  ctx.fillStyle = gradient
+  ctx.fill()
+
+  ctx.save()
+  ctx.clip()
+  for (const offset of [9, 24, 44, 69, 98]) {
+    ctx.beginPath()
+    trace(offset)
+    ctx.strokeStyle = '#47305d'
+    ctx.lineWidth = 1
+    ctx.stroke()
+  }
+  for (let x = -(scroll % 95); x < width + 50; x += 95) {
+    const y = groundAt(x)
+    line(ctx, x, y, x - 48, WORLD_HEIGHT, '#3b2554')
+    line(ctx, x, y + 27, x + 22, groundAt(x + 22) + 27, '#875ea1', 1.4)
+  }
+  ctx.restore()
+
+  ctx.save()
+  ctx.beginPath()
+  trace(0)
+  ctx.strokeStyle = light
+  ctx.shadowColor = light
+  ctx.shadowBlur = 9
+  ctx.lineWidth = 1.8
+  ctx.stroke()
+  ctx.restore()
 }
 
 function robot(ctx: Context, x: number, bottom: number, scale: number, stride: number, sliding: boolean, airborne: boolean) {
@@ -212,6 +241,50 @@ function companion(ctx: Context, x: number, y: number, scale: number) {
   ctx.restore()
 }
 
+function mountedRunner(ctx: Context, x: number, bottom: number, scale: number, ride: RideId, stride: number, sliding: boolean, airborne: boolean, angle: number, shield: boolean) {
+  if (drawRideArt(ctx, ride, x, bottom, scale, sliding, angle)) return
+  if (ride !== 'skateboard' && ride !== 'bike') {
+    robot(ctx, x, bottom, scale, stride, sliding, airborne)
+    return
+  }
+
+  ctx.save()
+  ctx.translate(x, bottom)
+  ctx.scale(scale, scale)
+  ctx.rotate(angle)
+  if (ride === 'skateboard') {
+    robot(ctx, 0, -7, 0.9, 0.37, sliding, airborne)
+    panel(ctx, -22, -9, 44, 4, 2, '#a9fdff', '#4ed0df')
+    for (const wheel of [-14, 13]) panel(ctx, wheel - 3, -6, 6, 6, 3, '#c88afe', '#f2b8ff')
+  } else {
+    if (shield) {
+      ctx.beginPath()
+      ctx.ellipse(1, sliding ? -19 : -28, 33, sliding ? 19 : 33, 0, 0, Math.PI * 2)
+      ctx.strokeStyle = '#ffd48394'
+      ctx.lineWidth = 1.4
+      ctx.stroke()
+    }
+    robot(ctx, -2, -12, sliding ? 0.6 : 0.75, 0.5, sliding, airborne)
+    polygon(ctx, [[-27, -8], [-16, -16], [15, -17], [28, -11], [22, -5], [-18, -5]], '#663ca3')
+    panel(ctx, -18, -9, 41, 4, 2, '#f4b2ff')
+    panel(ctx, 20, -13, 7, 3, 1, '#fff0c9')
+    line(ctx, -20, -2, 16, -2, '#67e8f9', 1.5)
+  }
+  ctx.restore()
+}
+
+export function renderRidePreview(ctx: Context, ride: RideId) {
+  const { width, height } = ctx.canvas
+  const x = width / 2
+  const bottom = height - 22
+  ctx.clearRect(0, 0, width, height)
+  ctx.beginPath()
+  ctx.ellipse(x, bottom + 3, 55, 5, 0, 0, Math.PI * 2)
+  ctx.fillStyle = '#0e081b95'
+  ctx.fill()
+  mountedRunner(ctx, x, bottom, 1.5, ride, 0, false, false, 0, ride === 'bike')
+}
+
 function hazard(ctx: Context, obstacle: Obstacle) {
   const { x, y, width, height, type } = obstacle
   ctx.save()
@@ -228,18 +301,21 @@ function hazard(ctx: Context, obstacle: Obstacle) {
     panel(ctx, x + 5, y + 6, width - 10, height - 12, 2, '#26152f', '#783665')
     for (let index = 0; index < 3; index++) line(ctx, x + 9, y + 19 + index * 7, x + width - 9, y + 10 + index * 7, '#f076a8', 2.2)
   } else {
+    const bottom = y + height
     for (let index = 0; index < 4; index++) {
       const left = x + index * 16
-      polygon(ctx, [[left, GROUND], [left + 8, y], [left + 16, GROUND]], '#be4d87')
-      line(ctx, left + 1, GROUND - 1, left + 8, y + 2, '#ff8dc3', 1.25)
+      polygon(ctx, [[left, bottom], [left + 8, y], [left + 16, bottom]], '#be4d87')
+      line(ctx, left + 1, bottom - 1, left + 8, y + 2, '#ff8dc3', 1.25)
     }
   }
   ctx.restore()
 }
 
 export function render(ctx: Context, world: World, time: number, home: boolean) {
-  const { width, scenery, runner } = world
-  backdrop(ctx, width, home ? time * 6 : scenery, time)
+  const { width, scenery, runner, section } = world
+  const scroll = home ? time * 6 : scenery
+  backdrop(ctx, width, scroll, time, section.sky)
+  rooftop(ctx, width, scroll, home ? () => GROUND : (x) => world.groundAt(x), section.light)
 
   if (home) {
     const compact = width < 660
@@ -249,10 +325,28 @@ export function render(ctx: Context, world: World, time: number, home: boolean) 
     ctx.beginPath()
     ctx.ellipse(x, GROUND + 5, 19 * scale, 3 * scale, 0, 0, Math.PI * 2)
     ctx.fill()
-    robot(ctx, x, GROUND, scale, Math.sin(time * 2.2) * 0.18, false, false)
+    mountedRunner(ctx, x, GROUND, scale, world.ride, Math.sin(time * 2.2) * 0.18, false, false, 0, world.shield)
     const companionX = compact && width - x < 74 ? x - 48 : x + scale * 29
     companion(ctx, companionX, GROUND - scale * 43 + Math.sin(time * 2.6) * 4, scale * 0.68)
     return
+  }
+
+  if (world.toolStatus === 'active') {
+    if (world.tool === 'magnet') {
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(runner.x, runner.bottom - (runner.sliding ? 12 : 24), MAGNET_RADIUS, 0, Math.PI * 2)
+      ctx.fillStyle = '#58f4dc10'
+      ctx.strokeStyle = '#77faf16b'
+      ctx.setLineDash([5, 9])
+      ctx.lineWidth = 1.4
+      ctx.fill()
+      ctx.stroke()
+      ctx.restore()
+    } else {
+      ctx.fillStyle = '#9577ec1e'
+      ctx.fillRect(0, 0, width, WORLD_HEIGHT)
+    }
   }
 
   for (const obstacle of world.obstacles) hazard(ctx, obstacle)
@@ -265,7 +359,8 @@ export function render(ctx: Context, world: World, time: number, home: boolean) 
     polygon(ctx, [[x, y - 6], [x + 4, y], [x, y + 6], [x - 4, y]], '#dcfcff')
     ctx.restore()
   }
-  robot(ctx, runner.x, runner.bottom, 1, world.elapsed * (12 + world.speed * 0.016), runner.sliding, !world.grounded)
+  const angle = world.grounded ? Math.atan2(world.groundAt(runner.x + 12) - world.groundAt(runner.x - 12), 24) : 0
+  mountedRunner(ctx, runner.x, runner.bottom, 1, world.ride, world.elapsed * (12 + world.speed * 0.016), runner.sliding, !world.grounded, angle, world.shield)
 
   for (const { x, y, age, color } of world.bursts) {
     ctx.globalAlpha = Math.max(0, 1 - age / 0.4)

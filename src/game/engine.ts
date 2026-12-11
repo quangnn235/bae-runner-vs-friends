@@ -1,9 +1,15 @@
 import { GameAudio } from './audio'
 import { render } from './render'
-import { WORLD_HEIGHT, World, type RunStats } from './world'
+import { loadRideArt } from './ride-art'
+import type { RideId } from './rides'
+import type { ToolId } from './tools'
+import { WORLD_HEIGHT, World, type RunStats, type ToolStatus } from './world'
 
 export type Phase = 'home' | 'running' | 'paused' | 'over'
-export type Snapshot = { phase: Phase; stats: RunStats }
+export type Snapshot = {
+  phase: Phase; stats: RunStats; route: string; ride: RideId; shield: boolean
+  tool: ToolId | null; toolStatus: ToolStatus; toolRemaining: number
+}
 
 const maxStep = 1 / 120
 
@@ -19,6 +25,7 @@ export class Engine {
   private lastUpdate = 0
   private disposed = false
   private phase: Phase = 'home'
+  private selectedRide: RideId = 'foot'
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -44,15 +51,25 @@ export class Engine {
     }
   }
 
-  start() {
-    this.world = new World(this.world.width)
+  setRide(ride: RideId) {
+    this.selectedRide = ride
+    this.prepareRideArt(ride)
+    if (this.phase === 'home' && this.world.ride !== ride) {
+      this.world = new World(this.world.width, Math.random, ride)
+      this.paint()
+    }
+  }
+
+  start(ride: RideId, tool: ToolId | null) {
+    this.world = new World(this.world.width, Math.random, ride, tool)
+    this.prepareRideArt(ride)
     this.audio.unlock()
     this.audio.play('start')
     this.transition('running')
   }
 
   goHome() {
-    this.world = new World(this.world.width)
+    this.world = new World(this.world.width, Math.random, this.selectedRide)
     this.transition('home')
   }
 
@@ -76,6 +93,12 @@ export class Engine {
     if (this.phase === 'running') this.world.slide(held)
   }
 
+  activateTool() {
+    if (this.phase !== 'running' || !this.world.activateTool()) return
+    this.audio.play('tool')
+    this.publish()
+  }
+
   dispose() {
     this.disposed = true
     this.stopFrame()
@@ -95,7 +118,8 @@ export class Engine {
   }
 
   private publish() {
-    this.onUpdate({ phase: this.phase, stats: this.world.stats })
+    const { stats, section, ride, shield, tool, toolStatus, toolRemaining } = this.world
+    this.onUpdate({ phase: this.phase, stats, route: section.name, ride, shield, tool, toolStatus, toolRemaining })
   }
 
   private readonly resize = () => {
@@ -115,6 +139,12 @@ export class Engine {
     const { width, height } = this.canvas
     this.context.setTransform(width / this.world.width, 0, 0, height / WORLD_HEIGHT, 0, 0)
     render(this.context, this.world, this.time, this.phase === 'home')
+  }
+
+  private prepareRideArt(ride: RideId) {
+    void loadRideArt(ride)?.then(() => {
+      if (!this.disposed && this.world.ride === ride) this.paint()
+    })
   }
 
   private readonly updateAnimation = () => {
